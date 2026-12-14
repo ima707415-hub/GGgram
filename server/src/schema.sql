@@ -3,14 +3,15 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(254) NOT NULL UNIQUE,
   username VARCHAR(32) NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  email_verified BOOLEAN NOT NULL DEFAULT TRUE,
   verification_code_hash TEXT,
   verification_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+UPDATE users SET email_verified = TRUE WHERE email_verified = FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_code_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ;
 
