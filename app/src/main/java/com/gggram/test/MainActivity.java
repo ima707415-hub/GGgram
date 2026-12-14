@@ -39,7 +39,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("gggram", MODE_PRIVATE);
         sessionStore = new SessionStore(this);
-        serverUrl = prefs.getString("server_url", "");
+        serverUrl = prefs.getString("server_url", "https://gggram.ethiodeploy.app");
+        if (serverUrl == null || serverUrl.trim().isEmpty()) {
+            serverUrl = "https://gggram.ethiodeploy.app";
+            prefs.edit().putString("server_url", serverUrl).apply();
+        }
+        initApi();
         accessToken = sessionStore.getToken();
         try { accent = Color.parseColor(prefs.getString("accent", "#3390EC")); } catch(Exception ignored) {}
         saved.addAll(prefs.getStringSet("saved", new HashSet<String>()));
