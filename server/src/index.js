@@ -5,11 +5,9 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { Pool } = require("pg");
 const { WebSocketServer } = require("ws");
-const nodemailer = require("nodemailer");
-const { randomInt, createHash } = require("node:crypto");
 const http = require("node:http");
 
-const required = ["DATABASE_URL", "JWT_SECRET", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "MAIL_FROM"];
+const required = ["DATABASE_URL", "JWT_SECRET"];
 for (const key of required) {
   if (!process.env[key]) {
     console.error(`Missing required environment variable: ${key}`);
@@ -25,12 +23,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false }
 });
-const mailer = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT),
-  secure: process.env.SMTP_SECURE === "true",
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-});
+
 const app = express();
 app.disable("x-powered-by");
 app.use(helmet());
@@ -39,7 +32,6 @@ app.use("/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }));
 
 const normalizeEmail = value => String(value || "").trim().toLowerCase();
 const validEmail = value => value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-const hashCode = value => createHash("sha256").update(value).digest("hex");
 
 function issueToken(user) {
   return jwt.sign({ sub: String(user.id), username: user.username }, process.env.JWT_SECRET, {
@@ -58,14 +50,6 @@ function authenticate(req, res, next) {
     res.status(401).json({ error: "Требуется авторизация" });
   }
 }
-async function sendVerification(email, code) {
-  await mailer.sendMail({
-    from: process.env.MAIL_FROM,
-    to: email,
-    subject: "Подтверждение электронной почты GGgram",
-    text: `Код подтверждения GGgram: ${code}. Он действует 15 минут. Если вы не создавали аккаунт, проигнорируйте это письмо.`
-  });
-}
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "gggram" }));
 
@@ -80,57 +64,22 @@ app.post("/auth/register", async (req, res) => {
   if (password.length < 10 || password.length > 72) {
     return res.status(400).json({ error: "Пароль должен содержать 10–72 символа" });
   }
-  const code = String(randomInt(100000, 1000000));
-  const passwordHash = await bcrypt.hash(password, 12);
-  const client = await pool.connect();
   try {
-    await client.query("BEGIN");
-    const result = await client.query(
-      `INSERT INTO users (email, username, password_hash, email_verified, verification_code_hash, verification_expires_at)
-       VALUES ($1, $2, $3, FALSE, $4, NOW() + INTERVAL '15 minutes')
+    const passwordHash = await bcrypt.hash(password, 12);
+    const result = await pool.query(
+      `INSERT INTO users (email, username, password_hash, email_verified)
+       VALUES ($1, $2, $3, TRUE)
        RETURNING id, email, username`,
-      [email, username, passwordHash, hashCode(code)]
+      [email, username, passwordHash]
     );
-    await sendVerification(email, code);
-    await client.query("COMMIT");
-    res.status(201).json({
-      status: "verification_required",
-      message: "Отправили код подтверждения на почту.",
-      user: result.rows[0]
-    });
+    const user = result.rows[0];
+    res.status(201).json({ token: issueToken(user), user });
   } catch (error) {
-    await client.query("ROLLBACK");
     if (error.code === "23505") {
       return res.status(409).json({ error: "Этот email или username уже зарегистрирован" });
     }
     console.error("Registration failed:", error.message);
-    res.status(500).json({ error: "Не удалось создать аккаунт или отправить письмо" });
-  } finally {
-    client.release();
-  }
-});
-
-app.post("/auth/verify-email", async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-  const code = String(req.body.code || "").trim();
-  if (!validEmail(email) || !/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: "Проверь email и шестизначный код" });
-  }
-  try {
-    const result = await pool.query(
-      `UPDATE users SET email_verified = TRUE, verification_code_hash = NULL,
-       verification_expires_at = NULL
-       WHERE email = $1 AND email_verified = FALSE
-       AND verification_code_hash = $2 AND verification_expires_at > NOW()
-       RETURNING id, email, username`,
-      [email, hashCode(code)]
-    );
-    const user = result.rows[0];
-    if (!user) return res.status(400).json({ error: "Код неверный или срок его действия истёк" });
-    res.json({ token: issueToken(user), user });
-  } catch (error) {
-    console.error("Email verification failed:", error.message);
-    res.status(500).json({ error: "Не удалось подтвердить email" });
+    res.status(500).json({ error: "Не удалось создать аккаунт" });
   }
 });
 
@@ -145,9 +94,6 @@ app.post("/auth/login", async (req, res) => {
     const user = result.rows[0];
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
       return res.status(401).json({ error: "Неверный email или пароль" });
-    }
-    if (!user.email_verified) {
-      return res.status(403).json({ error: "Сначала подтверди email" });
     }
     res.json({
       token: issueToken(user),
