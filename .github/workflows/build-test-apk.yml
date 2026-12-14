@@ -1,4 +1,4 @@
-name: Build GGgram test APK
+name: Build GGgram release-test APK
 
 on:
   workflow_dispatch:
@@ -31,24 +31,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build release-test APK
+        run: gradle :app:assembleRelease --no-daemon
       - name: Validate APK
         run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
           unzip -t "$APK"
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
           BADGING=$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK")
           echo "$BADGING" | head -n 8
-          echo "$BADGING" | grep -Fq "package: name='com.gggram.test'"
+          echo "$BADGING" | grep -Fq "package: name='com.gggram.test' versionCode='3' versionName='0.3-test'"
           echo "$BADGING" | grep -Fq "sdkVersion:'23'"
-          echo "APK package and minimum Android version checks passed."
+          echo "Release-test APK package and minimum Android version checks passed."
           sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: GGgram-test-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: GGgram-test-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
