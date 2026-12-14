@@ -51,6 +51,8 @@ function authenticate(req, res, next) {
   }
 }
 
+app.get("/", (_req, res) => res.json({ ok: true, service: "gggram" }));
+
 app.get("/health", (_req, res) => res.json({ ok: true, service: "gggram" }));
 
 app.post("/auth/register", async (req, res) => {
