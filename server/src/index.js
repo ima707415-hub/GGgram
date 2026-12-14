@@ -21,7 +21,8 @@ if (process.env.JWT_SECRET.length < 32) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: false }
+  // EthioDeploy PostgreSQL does not support SSL on its internal connection.
+  ssl: false
 });
 
 const app = express();
