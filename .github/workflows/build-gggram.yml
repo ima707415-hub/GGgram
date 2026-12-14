@@ -1,0 +1,93 @@
+name: Build GGgram APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out GGgram configuration
+        uses: actions/checkout@v4
+
+      - name: Check out Telegram Android source
+        run: |
+          git clone --recursive --shallow-submodules https://github.com/TelegramMessenger/Telegram-Android.git telegram-source
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build packages
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Configure GGgram identity
+        env:
+          GGGRAM_API_ID: ${{ secrets.GGGRAM_API_ID }}
+          GGGRAM_API_HASH: ${{ secrets.GGGRAM_API_HASH }}
+        run: |
+          if [ -z "$GGGRAM_API_ID" ] || [ -z "$GGGRAM_API_HASH" ]; then
+            echo "Missing repository secrets: GGGRAM_API_ID and GGGRAM_API_HASH."
+            echo "Add your own Telegram API credentials in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os, pathlib, re
+          root = pathlib.Path("telegram-source")
+          props = root / "gradle.properties"
+          text = props.read_text()
+          text, count = re.subn(r"(?m)^APP_PACKAGE=.*$", "APP_PACKAGE=com.gggram.messenger", text)
+          if count != 1:
+              raise SystemExit("Could not safely set APP_PACKAGE in gradle.properties")
+          props.write_text(text)
+
+          build_vars = root / "TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java"
+          text = build_vars.read_text()
+          api_id = os.environ["GGGRAM_API_ID"].strip()
+          api_hash = os.environ["GGGRAM_API_HASH"].strip()
+          if not api_id.isdigit() or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+              raise SystemExit("API ID or API hash has an unexpected format.")
+          text, n1 = re.subn(r"public static int APP_ID = \d+;", f"public static int APP_ID = {api_id};", text)
+          text, n2 = re.subn(r'public static String APP_HASH = "[^"]*";', f'public static String APP_HASH = "{api_hash}";', text)
+          if n1 != 1 or n2 != 1:
+              raise SystemExit("Could not safely apply the API credentials.")
+          build_vars.write_text(text)
+
+          for file in (root / "TMessagesProj/src/main/res").glob("values*/strings.xml"):
+              text = file.read_text()
+              text = re.sub(r'(<string name="AppName">).*?(</string>)', r'\1GGgram\2', text)
+              text = re.sub(r'(<string name="AppNameBeta">).*?(</string>)', r'\1GGgram Beta\2', text)
+              file.write_text(text)
+          PY
+
+      - name: Build GGgram debug APK
+        working-directory: telegram-source
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        if: success()
+        working-directory: telegram-source
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          find TMessagesProj_App -type f -name '*.apk' -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -maxdepth 1 -name '*.apk' -print -quit)"
+
+      - name: Upload GGgram APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GGgram-debug-APK
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
