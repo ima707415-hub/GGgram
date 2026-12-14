@@ -39,7 +39,11 @@ jobs:
           test -s "$APK"
           unzip -t "$APK"
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose "$APK"
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | head -n 8
+          BADGING=$($ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK")
+          echo "$BADGING" | head -n 8
+          echo "$BADGING" | grep -q "package: name=\x27com.gggram.test\x27"
+          echo "$BADGING" | grep -q "sdkVersion:\x2723\x27"
+          echo "APK package and minimum Android version checks passed."
           sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
