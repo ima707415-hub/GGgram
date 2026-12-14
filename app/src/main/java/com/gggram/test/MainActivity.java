@@ -12,9 +12,16 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.content.SharedPreferences;
 import java.util.*;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private SharedPreferences prefs;
+    private SessionStore sessionStore;
+    private ApiClient api;
+    private String accessToken;
+    private String serverUrl = "";
+    private String pendingEmail = "";
+    private String connectionState = "Не подключено";
     private LinearLayout root, body;
     private int accent = Color.rgb(51,144,236);
     private String currentScreen = "Чаты";
@@ -32,10 +39,83 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("gggram", MODE_PRIVATE);
+        sessionStore = new SessionStore(this);
+        serverUrl = prefs.getString("server_url", "");
+        accessToken = sessionStore.getToken();
         try { accent = Color.parseColor(prefs.getString("accent", "#3390EC")); } catch(Exception ignored) {}
         saved.addAll(prefs.getStringSet("saved", new HashSet<String>()));
         seedChats();
-        showScreen("Чаты");
+        if (serverUrl.isEmpty()) showServerSetup();
+        else if (accessToken == null) showAuthScreen("Вход");
+        else { initApi(); showScreen("Чаты"); }
+    }
+
+    private void showServerSetup() {
+        root=vertical(); root.setBackgroundColor(Color.WHITE); setContentView(root);
+        TextView title=label("Подключение GGgram",24,Color.BLACK); title.setTypeface(null,Typeface.BOLD); pad(title,22,32,22,10); root.addView(title);
+        TextView info=label("Сначала укажи адрес размещённого сервера GGgram. Пока сервер не опубликован, регистрацию выполнить нельзя.",15,Color.DKGRAY); pad(info,22,8,22,18); root.addView(info);
+        EditText url=new EditText(this); url.setSingleLine(true); url.setHint("https://твой-сервер.example"); url.setInputType( android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI); pad(url,18,8,18,8); root.addView(url);
+        Button save=actionButton("Сохранить адрес",() -> {
+            String value=url.getText().toString().trim();
+            if (!value.startsWith("https://") && !value.startsWith("http://")) { Toast.makeText(this,"Укажи полный адрес с https://",Toast.LENGTH_LONG).show(); return; }
+            try { api=new ApiClient(value); } catch(Exception e) { Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show(); return; }
+            serverUrl=value.replaceAll("/+$",""); prefs.edit().putString("server_url",serverUrl).apply();
+            api.request("/health",null,(data,error) -> { if(error!=null) Toast.makeText(this,"Сервер пока недоступен: "+error,Toast.LENGTH_LONG).show(); else showAuthScreen("Вход"); });
+        });
+        root.addView(save);
+    }
+
+    private void initApi() {
+        try { api=new ApiClient(serverUrl); } catch(Exception e) { api=null; }
+    }
+
+    private void connectRealtime() {
+        if (api==null || accessToken==null || accessToken.isEmpty()) return;
+        api.connect(accessToken,new ApiClient.ConnectionListener() {
+            public void onState(String state) { connectionState=state; }
+            public void onMessage(JSONObject message) { Toast.makeText(MainActivity.this,"Новое сообщение получено",Toast.LENGTH_SHORT).show(); }
+        });
+    }
+
+    private void authenticated(JSONObject data) {
+        String token=data.optString("token","");
+        if(token.isEmpty()) { Toast.makeText(this,"Сервер не вернул токен",Toast.LENGTH_LONG).show(); return; }
+        try { sessionStore.saveToken(token); accessToken=token; initApi(); connectRealtime(); showScreen("Чаты"); }
+        catch(Exception e) { Toast.makeText(this,"Не удалось сохранить сессию",Toast.LENGTH_LONG).show(); }
+    }
+
+    private void showAuthScreen(String initialMode) {
+        final String[] mode={initialMode};
+        root=vertical(); root.setBackgroundColor(Color.WHITE); setContentView(root);
+        TextView title=label("GGgram",30,accent); title.setTypeface(null,Typeface.BOLD); title.setGravity(Gravity.CENTER); pad(title,16,30,16,8); root.addView(title);
+        TextView subtitle=label("Собственный мессенджер",14,Color.GRAY); subtitle.setGravity(Gravity.CENTER); root.addView(subtitle);
+        LinearLayout tabs=horizontal(); Button login=actionButton("Вход",() -> showAuthScreen("Вход")); Button register=actionButton("Регистрация",() -> showAuthScreen("Регистрация")); tabs.addView(login,new LinearLayout.LayoutParams(0,dp(52),1)); tabs.addView(register,new LinearLayout.LayoutParams(0,dp(52),1)); root.addView(tabs);
+        EditText email=new EditText(this); email.setSingleLine(true); email.setHint("Email"); email.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); pad(email,18,6,18,6); root.addView(email);
+        EditText username=new EditText(this); username.setSingleLine(true); username.setHint("Username (например, android_pro)"); pad(username,18,6,18,6);
+        if(mode[0].equals("Регистрация")) root.addView(username);
+        EditText password=new EditText(this); password.setSingleLine(true); password.setHint("Пароль (минимум 10 символов)"); password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD); pad(password,18,6,18,6); root.addView(password);
+        EditText code=new EditText(this); code.setSingleLine(true); code.setHint("Код из письма"); code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); pad(code,18,6,18,6);
+        if(mode[0].equals("Подтверждение")) root.addView(code);
+        Button submit=actionButton(mode[0].equals("Вход")?"Войти":mode[0].equals("Регистрация")?"Создать аккаунт":"Подтвердить email",() -> {
+            if(api==null) { showServerSetup(); return; }
+            String mail=email.getText().toString().trim().toLowerCase(Locale.ROOT);
+            String pass=password.getText().toString();
+            try {
+                JSONObject payload=new JSONObject(); payload.put("email",mode[0].equals("Подтверждение")?pendingEmail:mail);
+                if(mode[0].equals("Вход")) {
+                    payload.put("password",pass);
+                    api.request("/auth/login",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else authenticated(data);});
+                } else if(mode[0].equals("Регистрация")) {
+                    payload.put("username",username.getText().toString().trim()); payload.put("password",pass);
+                    api.request("/auth/register",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else {pendingEmail=mail; showAuthScreen("Подтверждение"); Toast.makeText(this,"Код отправлен на "+mail,Toast.LENGTH_LONG).show();}});
+                } else {
+                    payload.put("code",code.getText().toString().trim());
+                    api.request("/auth/verify-email",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else authenticated(data);});
+                }
+            } catch(Exception e) { Toast.makeText(this,"Проверь введённые данные",Toast.LENGTH_LONG).show(); }
+        });
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(54)); sp.setMargins(dp(18),dp(18),dp(18),dp(8)); root.addView(submit,sp);
+        TextView change=label("Адрес сервера: "+serverUrl+"  ·  изменить",12,Color.GRAY); pad(change,18,18,18,18); root.addView(change); change.setOnClickListener(v->{ sessionStore.clear(); accessToken=null; showServerSetup(); });
     }
 
     private void seedChats() {
@@ -74,7 +154,8 @@ public class MainActivity extends Activity {
         currentScreen=screen;
         root=vertical(); root.setBackgroundColor(Color.WHITE);
         setContentView(root);
-        if (screen.equals("Чаты")) showChats();
+        if (screen.equals("Авторизация")) showAuthScreen("Вход");
+        else if (screen.equals("Чаты")) showChats();
         else if (screen.equals("Контакты")) showContacts();
         else if (screen.equals("Звонки")) showCalls();
         else if (screen.equals("Настройки")) showSettings();
@@ -100,6 +181,7 @@ public class MainActivity extends Activity {
 
     private void showChats() {
         topBar("GGgram",false,"⌕",() -> showSearch());
+        TextView status=label("● "+connectionState,11,Color.GRAY); pad(status,16,2,12,2); root.addView(status);
         EditText search=new EditText(this); search.setSingleLine(true); search.setTextSize(15);
         search.setHint("Поиск"); pad(search,16,0,16,0); root.addView(search);
         LinearLayout list=vertical(); root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
@@ -273,6 +355,8 @@ public class MainActivity extends Activity {
         root.addView(label("Здесь будет редактор собственных стикеров без ботов. Пока доступен только интерфейс.",13,Color.GRAY));
     }
 
+    @Override protected void onResume() { super.onResume(); if (accessToken!=null) { if(api==null) initApi(); connectRealtime(); } }
+    @Override protected void onPause() { if(api!=null) api.close(); super.onPause(); }
     @Override public void onBackPressed() {
         if(currentScreen.startsWith("chat:") || currentScreen.equals("Профиль") || currentScreen.equals("Telegram Premium") || currentScreen.equals("Избранное") || currentScreen.equals("Стикеры")) showScreen("Чаты");
         else super.onBackPressed();
