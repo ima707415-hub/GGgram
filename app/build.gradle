@@ -10,11 +10,19 @@ android {
         applicationId 'com.gggram.test'
         minSdk 23
         targetSdk 28
-        versionCode 2
-        versionName '0.2-test'
+        versionCode 3
+        versionName '0.3-test'
+    }
+
+    buildTypes {
+        release {
+            // Temporary test signing so this APK can be installed without
+            // configuring a private production keystore.
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
     }
 }
-
 
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
