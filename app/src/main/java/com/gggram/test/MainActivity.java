@@ -20,7 +20,6 @@ public class MainActivity extends Activity {
     private ApiClient api;
     private String accessToken;
     private String serverUrl = "";
-    private String pendingEmail = "";
     private String connectionState = "Не подключено";
     private LinearLayout root, body;
     private int accent = Color.rgb(51,144,236);
@@ -93,24 +92,19 @@ public class MainActivity extends Activity {
         EditText email=new EditText(this); email.setSingleLine(true); email.setHint("Email"); email.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); pad(email,18,6,18,6); root.addView(email);
         EditText username=new EditText(this); username.setSingleLine(true); username.setHint("Username (например, android_pro)"); pad(username,18,6,18,6);
         if(mode[0].equals("Регистрация")) root.addView(username);
-        EditText password=new EditText(this); password.setSingleLine(true); password.setHint("Пароль (минимум 10 символов)"); password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD); pad(password,18,6,18,6); root.addView(password);
-        EditText code=new EditText(this); code.setSingleLine(true); code.setHint("Код из письма"); code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); pad(code,18,6,18,6);
-        if(mode[0].equals("Подтверждение")) root.addView(code);
-        Button submit=actionButton(mode[0].equals("Вход")?"Войти":mode[0].equals("Регистрация")?"Создать аккаунт":"Подтвердить email",() -> {
+        EditText password=new EditText(this); password.setSingleLine(true); password.setHint("Пароль (10–72 символа)"); password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD); pad(password,18,6,18,6); root.addView(password);
+        Button submit=actionButton(mode[0].equals("Вход")?"Войти":"Создать аккаунт",() -> {
             if(api==null) { showServerSetup(); return; }
             String mail=email.getText().toString().trim().toLowerCase(Locale.ROOT);
             String pass=password.getText().toString();
             try {
-                JSONObject payload=new JSONObject(); payload.put("email",mode[0].equals("Подтверждение")?pendingEmail:mail);
+                JSONObject payload=new JSONObject(); payload.put("email",mail);
                 if(mode[0].equals("Вход")) {
                     payload.put("password",pass);
                     api.request("/auth/login",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else authenticated(data);});
-                } else if(mode[0].equals("Регистрация")) {
-                    payload.put("username",username.getText().toString().trim()); payload.put("password",pass);
-                    api.request("/auth/register",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else {pendingEmail=mail; showAuthScreen("Подтверждение"); Toast.makeText(this,"Код отправлен на "+mail,Toast.LENGTH_LONG).show();}});
                 } else {
-                    payload.put("code",code.getText().toString().trim());
-                    api.request("/auth/verify-email",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else authenticated(data);});
+                    payload.put("username",username.getText().toString().trim()); payload.put("password",pass);
+                    api.request("/auth/register",payload,(data,error)->{if(error!=null) Toast.makeText(this,error,Toast.LENGTH_LONG).show(); else authenticated(data);});
                 }
             } catch(Exception e) { Toast.makeText(this,"Проверь введённые данные",Toast.LENGTH_LONG).show(); }
         });
