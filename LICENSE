@@ -1,0 +1,17 @@
+GGgram
+Copyright (C) 2026 777GDONLINE
+
+GGgram is intended to be distributed under the GNU General Public License
+version 2 or, at your option, any later version (GPL-2.0-or-later).
+
+This project is based on or intended to incorporate Telegram Android.
+The applicable license and copyright notices for upstream Telegram code
+and third-party components must be preserved.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+The full text of the GNU General Public License, version 2, is available at:
+https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+When distributing this program, include a copy of the GPL-2.0 license text
+and the corresponding source code as required by the license.
